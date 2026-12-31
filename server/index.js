@@ -1033,11 +1033,16 @@ function startPinggyTunnel(port) {
 }
 
 function printTunnelBanner(url, provider, isReady) {
+  const localLine = `Local:  http://localhost:${PORT}`;
+  const shareLine = `Share:  ${url}`;
+  const innerWidth = Math.max(localLine.length, shareLine.length) + 4;
+  const border = '─'.repeat(innerWidth);
+
   console.log('');
-  console.log('  ┌──────────────────────────────────────────────────────────');
-  console.log(`  │  Local:  http://localhost:${PORT}`);
-  console.log(`  │  Share:  ${url}`);
-  console.log('  └──────────────────────────────────────────────────────────');
+  console.log(`  ┌${border}┐`);
+  console.log(`  │  ${localLine.padEnd(innerWidth - 2)}│`);
+  console.log(`  │  ${shareLine.padEnd(innerWidth - 2)}│`);
+  console.log(`  └${border}┘`);
   if (provider === 'pinggy') {
     console.log('  Provider: Pinggy (instant DNS, 60-min free-tier session limit).');
   } else if (isReady) {
