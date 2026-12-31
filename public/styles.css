@@ -179,6 +179,17 @@ select {
   color: #fff;
 }
 
+.btn-leave {
+  background: rgba(244, 63, 94, 0.08);
+  border-color: rgba(244, 63, 94, 0.22);
+  color: #f48a9b;
+}
+.btn-leave:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(244, 63, 94, 0.38);
+  color: #fecdd3;
+}
+
 .btn-toggled-on {
   background: var(--green-soft);
   border-color: rgba(52, 211, 153, 0.35);
