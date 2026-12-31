@@ -1,6 +1,6 @@
 {
   "name": "synccine",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Local-file watch party with precision playback sync, WebRTC video/voice chat, and real-time messaging.",
   "type": "module",
   "main": "server/index.js",
@@ -44,7 +44,7 @@
     "type": "git",
     "url": "git+https://github.com/reck98/SyncCine.git"
   },
-  "homepage": "https://github.com/reck98/SyncCine#readme",
+  "homepage": "https://synccine-s94t.onrender.com",
   "bugs": {
     "url": "https://github.com/reck98/SyncCine/issues"
   }

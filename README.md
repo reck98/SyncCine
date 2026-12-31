@@ -1,17 +1,30 @@
 # SyncCine
 
+[![Live App](https://img.shields.io/badge/Live_App-Open_SyncCine-e5a93b.svg)](https://synccine-s94t.onrender.com)
 [![npm version](https://img.shields.io/npm/v/synccine)](https://www.npmjs.com/package/synccine)
-[![License: MIT](https://img.shields.io/badge/License-MIT-e5a93b.svg)](https://github.com/reck98/SyncCine)
+[![License: MIT](https://img.shields.io/badge/License-MIT-34d399.svg)](https://github.com/reck98/SyncCine)
 
 > **Watch local movies together in tight sync — with peer-to-peer WebRTC video, voice, and chat. Zero uploads. Zero accounts.**
 
-**[Install from npm](https://www.npmjs.com/package/synccine)** · **[Source on GitHub](https://github.com/reck98/SyncCine)** · **[Report an Issue](https://github.com/reck98/SyncCine/issues)**
+**[Open Live App](https://synccine-s94t.onrender.com)** · **[Install from npm](https://www.npmjs.com/package/synccine)** · **[Source on GitHub](https://github.com/reck98/SyncCine)** · **[Report an Issue](https://github.com/reck98/SyncCine/issues)**
 
 Each viewer selects the **same local video file** from their own computer. Playback runs natively in the browser's HTML5 `<video>` element at full original quality, while only lightweight sync metadata, chat messages, and peer-to-peer webcam/mic streams traverse the network.
 
 ---
 
-## Quick Start (Users)
+## Use Online (Instant — No Install)
+
+Open **[https://synccine-s94t.onrender.com](https://synccine-s94t.onrender.com)**, create a room, share the invite link with your friends, and both select your local copy of the movie.
+
+- Permanent HTTPS (full WebRTC camera & mic support)
+- No timeouts, no tunnels, no 60-minute limit
+- Zero movie uploads (everything plays locally from your disk)
+
+> *(Hosted on Render's free tier — first request after ~15 minutes of inactivity may take ~30–50 seconds to wake up.)*
+
+---
+
+## Quick Start (Run Locally / CLI)
 
 Requires **Node.js 18+**. No accounts, no API keys, no separate tunnel installs.
 
@@ -185,7 +198,7 @@ A ready-to-use [`render.yaml`](./render.yaml) Blueprint is included in the repo:
 3. Click **Apply**. Within ~1 minute you get a permanent `https://<your-app>.onrender.com` URL (full WebRTC camera/mic support, zero tunnels, zero 60-minute limit).
 4. *(Optional)* Add `TURN_URL`, `TURN_USERNAME`, and `TURN_CREDENTIAL` in Render's **Environment** tab if friends connect over strict mobile/corporate NATs.
 
-> **Tip:** Render's free tier sleeps after ~15 minutes of inactivity. Ping `https://<your-app>.onrender.com/health` (e.g., via UptimeRobot) if you want zero cold-start delay.
+> **Tip:** Render's free tier sleeps after ~15 minutes of inactivity. Ping `https://synccine-s94t.onrender.com/health` (e.g., via UptimeRobot) if you want zero cold-start delay.
 
 *(Works identically on Railway / Fly.io using `npm install`, `npm start`, and `/health`.)*
 
