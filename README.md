@@ -14,9 +14,10 @@ Each viewer selects the **same local video file** from their own computer. Playb
 
 ## Use Online (Instant — No Install)
 
-Open **[https://synccine-s94t.onrender.com](https://synccine-s94t.onrender.com)**, create a room, share the invite link with your friends, and both select your local copy of the movie.
+Open **[https://synccine-s94t.onrender.com](https://synccine-s94t.onrender.com)**, create a room (you become the **Host**), share the invite link with your friends, and approve them when they knock. Then everyone picks their local copy of the movie!
 
 - Permanent HTTPS (full WebRTC camera & mic support)
+- Private rooms with **Host Approval / Waiting Room** (no uninvited guests even if a code leaks)
 - No timeouts, no tunnels, no 60-minute limit
 - Zero movie uploads (everything plays locally from your disk)
 
