@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SyncCine — Local-File Watch Party</title>
+  <meta name="description" content="Watch local movie files together in tight synchronization with peer-to-peer WebRTC video, voice, and chat. Zero uploads." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2314181f'/%3E%3Cpath d='M12 9.5l11 6.5-11 6.5V9.5z' fill='%23e5a93b'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- =================================================================== -->
+  <!-- LANDING SCREEN                                                      -->
+  <!-- =================================================================== -->
+  <main id="landing-screen" class="landing-screen">
+    <div class="landing-backdrop" aria-hidden="true"></div>
+
+    <section class="landing-card" aria-labelledby="landing-title">
+      <div class="brand-row">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
+            <rect x="2.5" y="4.5" width="19" height="15" rx="3" stroke="currentColor" stroke-width="1.8" />
+            <path d="M10 9l5.5 3L10 15V9z" fill="currentColor" />
+          </svg>
+        </div>
+        <div>
+          <h1 id="landing-title" class="brand-title">SyncCine</h1>
+          <p class="brand-subtitle">Local-file watch party. Zero uploads.</p>
+        </div>
+      </div>
+
+      <div id="invite-banner" class="invite-banner hidden" role="status">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+        </svg>
+        <span>Joining room <strong id="invite-room-code"></strong></span>
+      </div>
+
+      <div class="field-group">
+        <label for="display-name-input" class="field-label">Display Name</label>
+        <input
+          id="display-name-input"
+          type="text"
+          class="text-input"
+          placeholder="e.g. Alex"
+          maxlength="32"
+          autocomplete="nickname"
+          required
+        />
+      </div>
+
+      <button id="create-room-btn" type="button" class="btn btn-primary btn-full">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        <span>Create New Room</span>
+      </button>
+
+      <div class="divider"><span>or join with a code</span></div>
+
+      <form id="join-room-form" class="join-row" novalidate>
+        <input
+          id="room-code-input"
+          type="text"
+          class="text-input room-code-input"
+          placeholder="abc-1234"
+          maxlength="32"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="Room code"
+        />
+        <button id="join-room-btn" type="submit" class="btn btn-secondary">
+          Join Room
+        </button>
+      </form>
+
+      <p id="landing-error" class="form-error hidden" role="alert"></p>
+
+      <div class="landing-notes">
+        <div class="landing-note-item">
+          <span class="dot-accent"></span>
+          <span>Plays your local video natively at full original quality.</span>
+        </div>
+        <div class="landing-note-item">
+          <span class="dot-accent"></span>
+          <span>Separate peer-to-peer WebRTC webcam &amp; voice call.</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- =================================================================== -->
+  <!-- CINEMA ROOM SHELL                                                   -->
+  <!-- =================================================================== -->
+  <div id="room-shell" class="room-shell hidden">
+    <!-- Top Header -->
+    <header class="room-header">
+      <div class="header-left">
+        <div class="header-brand">
+          <div class="brand-mark brand-mark-sm" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+              <rect x="2.5" y="4.5" width="19" height="15" rx="3" stroke="currentColor" stroke-width="1.8" />
+              <path d="M10 9l5.5 3L10 15V9z" fill="currentColor" />
+            </svg>
+          </div>
+          <span class="header-brand-name">SyncCine</span>
+        </div>
+
+        <div class="room-pill" title="Current room code">
+          <span class="room-pill-label">Room</span>
+          <code id="header-room-id" class="room-pill-code">---</code>
+          <button id="copy-link-btn" type="button" class="icon-btn icon-btn-sm" title="Copy room invite link" aria-label="Copy room invite link">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
+              <rect x="9" y="9" width="13" height="13" rx="2" />
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+            </svg>
+          </button>
+        </div>
+
+        <div id="header-file-pill" class="header-file-pill hidden" title="Currently loaded local file">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <path d="M7 4v16M17 4v16M2 12h20" />
+          </svg>
+          <span id="header-file-name"></span>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <div id="sync-health-pill" class="status-pill status-neutral" title="Estimated clock sync round-trip latency">
+          <span class="status-text">Sync —</span>
+        </div>
+
+        <div id="connection-pill" class="status-pill status-connected" role="status" aria-live="polite">
+          <span class="status-dot"></span>
+          <span id="connection-text" class="status-text">Connected</span>
+        </div>
+
+        <button id="leave-room-btn" type="button" class="btn btn-ghost btn-sm" title="Leave room">
+          Leave
+        </button>
+
+        <button id="sidebar-toggle-btn" type="button" class="icon-btn sidebar-toggle-btn" title="Toggle sidebar" aria-label="Toggle sidebar" aria-expanded="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M15 4v16" />
+          </svg>
+          <span id="sidebar-unread-dot" class="unread-badge floating-badge hidden">0</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="room-body">
+      <!-- Video Stage -->
+      <main id="video-stage" class="video-stage" tabindex="-1">
+        <!-- Codec Warning Banner (non-blocking) -->
+        <div id="codec-banner" class="codec-banner hidden" role="alert">
+          <div class="codec-banner-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+          </div>
+          <div class="codec-banner-content">
+            <p id="codec-banner-title" class="codec-banner-title">Video or audio codec may not be supported by this browser.</p>
+            <p class="codec-banner-desc">Convert to MP4 (H.264/AAC) without re-encoding video:</p>
+            <div class="ffmpeg-row">
+              <code id="ffmpeg-cmd" class="ffmpeg-cmd">ffmpeg -i input.mkv -c:v copy -c:a aac output.mp4</code>
+              <button id="copy-ffmpeg-btn" type="button" class="btn btn-xs btn-secondary">Copy</button>
+            </div>
+          </div>
+          <button id="dismiss-codec-btn" type="button" class="icon-btn icon-btn-sm" title="Dismiss" aria-label="Dismiss warning">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Local HTML5 Video Element -->
+        <video id="movie-video" class="movie-video" playsinline preload="metadata"></video>
+
+        <!-- Empty State / Drag & Drop Prompt -->
+        <div id="player-empty-state" class="player-empty-state">
+          <div id="drop-zone" class="drop-zone">
+            <div class="drop-zone-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+            </div>
+            <h2 class="drop-zone-title">Select your local movie file</h2>
+            <p class="drop-zone-subtitle">
+              Drop an <code>.mp4</code>, <code>.webm</code>, <code>.mkv</code>, or <code>.mov</code> here, or browse from disk.
+              Your file stays on your computer.
+            </p>
+            <div class="drop-zone-actions">
+              <button id="pick-file-empty-btn" type="button" class="btn btn-primary">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+                </svg>
+                <span>Choose Video File</span>
+              </button>
+              <button id="pick-sub-empty-btn" type="button" class="btn btn-secondary">
+                Add Subtitles (.srt / .vtt)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subtle Center Action Flash (Play/Pause/Seek feedback) -->
+        <div id="stage-flash" class="stage-flash hidden" aria-hidden="true"></div>
+
+        <!-- Draggable Compact PiP Webcam Strip -->
+        <div id="pip-strip" class="pip-strip hidden" aria-label="Active call video strip">
+          <div id="pip-drag-handle" class="pip-drag-handle" title="Drag to reposition">
+            <span class="pip-title">Call</span>
+            <div class="pip-actions">
+              <button id="pip-mic-btn" type="button" class="pip-icon-btn" title="Toggle mic" aria-label="Toggle microphone">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8" />
+                </svg>
+              </button>
+              <button id="pip-cam-btn" type="button" class="pip-icon-btn" title="Toggle camera" aria-label="Toggle camera">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M23 7l-7 5 7 5V7z" />
+                  <rect x="1" y="5" width="15" height="14" rx="2" />
+                </svg>
+              </button>
+              <button id="pip-expand-btn" type="button" class="pip-icon-btn" title="Open call panel" aria-label="Open call panel">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="15 3 21 3 21 9" />
+                  <polyline points="9 21 3 21 3 15" />
+                  <line x1="21" y1="3" x2="14" y2="10" />
+                  <line x1="3" y1="21" x2="10" y2="14" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div id="pip-tiles" class="pip-tiles"></div>
+        </div>
+
+        <!-- Custom Video Overlay Controls -->
+        <div id="player-controls" class="player-controls">
+          <div id="progress-container" class="progress-container" role="slider" aria-label="Seek timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+            <div class="progress-track">
+              <div id="progress-buffered" class="progress-buffered"></div>
+              <div id="progress-played" class="progress-played"></div>
+              <div id="progress-thumb" class="progress-thumb"></div>
+            </div>
+            <div id="progress-tooltip" class="progress-tooltip hidden">00:00</div>
+          </div>
+
+          <div class="controls-bar">
+            <div class="controls-left">
+              <button id="ctrl-play-btn" type="button" class="ctrl-btn ctrl-play" title="Play / Pause (Space)" aria-label="Play or pause">
+                <svg id="icon-play" viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                  <path d="M7 4.5l12 7.5-12 7.5V4.5z" />
+                </svg>
+                <svg id="icon-pause" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                  <rect x="6" y="4" width="4.5" height="16" rx="1" />
+                  <rect x="13.5" y="4" width="4.5" height="16" rx="1" />
+                </svg>
+              </button>
+
+              <button id="ctrl-back10-btn" type="button" class="ctrl-btn" title="Seek back 10s (←)" aria-label="Seek back 10 seconds">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                  <path d="M3 3v5h5" />
+                </svg>
+                <span class="ctrl-mini-label">10</span>
+              </button>
+
+              <button id="ctrl-fwd10-btn" type="button" class="ctrl-btn" title="Seek forward 10s (→)" aria-label="Seek forward 10 seconds">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
+                  <path d="M21 3v5h-5" />
+                </svg>
+                <span class="ctrl-mini-label">10</span>
+              </button>
+
+              <div class="volume-control">
+                <button id="ctrl-mute-btn" type="button" class="ctrl-btn" title="Mute movie (M)" aria-label="Mute movie">
+                  <svg id="icon-vol-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                  </svg>
+                  <svg id="icon-vol-off" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                    <line x1="23" y1="9" x2="17" y2="15" />
+                    <line x1="17" y1="9" x2="23" y2="15" />
+                  </svg>
+                </button>
+                <input
+                  id="movie-volume-slider"
+                  type="range"
+                  class="range-slider movie-volume-slider"
+                  min="0"
+                  max="1"
+                  step="0.02"
+                  value="1"
+                  aria-label="Movie volume"
+                />
+              </div>
+
+              <div class="time-display">
+                <span id="time-current">00:00</span>
+                <span class="time-sep">/</span>
+                <span id="time-duration">00:00</span>
+              </div>
+            </div>
+
+            <div class="controls-right">
+              <button id="ctrl-ready-btn" type="button" class="ctrl-chip" title="Toggle ready to watch status" aria-pressed="false">
+                <span class="ready-dot"></span>
+                <span>Ready</span>
+              </button>
+
+              <select id="ctrl-speed-select" class="ctrl-select" title="Playback speed" aria-label="Playback speed">
+                <option value="0.5">0.5×</option>
+                <option value="0.75">0.75×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.25">1.25×</option>
+                <option value="1.5">1.5×</option>
+                <option value="2">2×</option>
+              </select>
+
+              <button id="ctrl-sub-btn" type="button" class="ctrl-btn" title="Load subtitles (.srt / .vtt)" aria-label="Load subtitles">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <rect x="2" y="5" width="20" height="14" rx="2" />
+                  <path d="M7 15h4M13 15h4M7 11h2M11 11h6" />
+                </svg>
+              </button>
+
+              <button id="ctrl-file-btn" type="button" class="ctrl-btn" title="Change local movie file" aria-label="Change local movie file">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+                </svg>
+              </button>
+
+              <button id="ctrl-fullscreen-btn" type="button" class="ctrl-btn" title="Fullscreen (F)" aria-label="Toggle fullscreen">
+                <svg id="icon-fs-enter" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+                </svg>
+                <svg id="icon-fs-exit" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hidden File Inputs -->
+        <input id="video-file-input" type="file" accept=".mp4,.webm,.mkv,.mov,video/*" class="sr-only" />
+        <input id="subtitle-file-input" type="file" accept=".srt,.vtt,text/vtt" class="sr-only" />
+      </main>
+
+      <!-- Collapsible Right Sidebar -->
+      <aside id="sidebar" class="sidebar" aria-label="Room sidebar">
+        <nav class="sidebar-tabs" role="tablist">
+          <button type="button" class="sidebar-tab active" data-tab="chat" role="tab" aria-selected="true" aria-controls="panel-chat">
+            <span>Chat</span>
+            <span id="chat-unread-badge" class="unread-badge hidden">0</span>
+          </button>
+          <button type="button" class="sidebar-tab" data-tab="call" role="tab" aria-selected="false" aria-controls="panel-call">
+            <span>Call</span>
+            <span id="call-count-badge" class="count-badge hidden">0</span>
+          </button>
+          <button type="button" class="sidebar-tab" data-tab="people" role="tab" aria-selected="false" aria-controls="panel-people">
+            <span>People</span>
+            <span id="people-count-badge" class="count-badge">1</span>
+          </button>
+        </nav>
+
+        <!-- Chat Panel -->
+        <section id="panel-chat" class="sidebar-panel active" role="tabpanel">
+          <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+
+          <form id="chat-form" class="chat-composer" novalidate>
+            <input
+              id="chat-input"
+              type="text"
+              class="chat-input"
+              placeholder="Send a message..."
+              maxlength="500"
+              autocomplete="off"
+              aria-label="Chat message"
+            />
+            <button id="chat-send-btn" type="submit" class="btn btn-primary btn-sm" aria-label="Send message">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="22" y1="2" x2="11" y2="13" />
+                <polygon points="22 2 15 22 11 13 2 9 22 2" />
+              </svg>
+            </button>
+          </form>
+          <div id="chat-char-hint" class="chat-char-hint hidden"></div>
+        </section>
+
+        <!-- Call Panel -->
+        <section id="panel-call" class="sidebar-panel" role="tabpanel">
+          <div id="headphone-tip" class="tip-banner">
+            <div class="tip-banner-text">
+              <strong>Tip:</strong> Wear earphones so movie audio doesn't echo into your mic.
+            </div>
+            <button id="dismiss-tip-btn" type="button" class="icon-btn icon-btn-xs" title="Dismiss tip" aria-label="Dismiss tip">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M18 6L6 18M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+
+          <div id="call-notice" class="call-notice hidden" role="status"></div>
+
+          <div class="call-actions-bar">
+            <button id="join-call-btn" type="button" class="btn btn-primary btn-full">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M23 7l-7 5 7 5V7z" />
+                <rect x="1" y="5" width="15" height="14" rx="2" />
+              </svg>
+              <span>Join Video &amp; Voice</span>
+            </button>
+
+            <div id="active-call-controls" class="active-call-controls hidden">
+              <button id="toggle-mic-btn" type="button" class="btn btn-secondary btn-sm" aria-pressed="true">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8" />
+                </svg>
+                <span>Mic On</span>
+              </button>
+              <button id="toggle-cam-btn" type="button" class="btn btn-secondary btn-sm" aria-pressed="true">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M23 7l-7 5 7 5V7z" />
+                  <rect x="1" y="5" width="15" height="14" rx="2" />
+                </svg>
+                <span>Cam On</span>
+              </button>
+              <button id="leave-call-btn" type="button" class="btn btn-danger btn-sm">
+                Leave
+              </button>
+            </div>
+          </div>
+
+          <div id="call-grid" class="call-grid">
+            <div class="call-empty-state">
+              <p>Voice &amp; video call runs peer-to-peer with separate volume controls from the movie.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- People & Sync Panel -->
+        <section id="panel-people" class="sidebar-panel" role="tabpanel">
+          <div class="panel-section">
+            <div class="panel-section-header">
+              <h3>Participants</h3>
+              <span id="room-capacity-label" class="muted-meta">1 / 4</span>
+            </div>
+            <div id="participants-list" class="participants-list"></div>
+          </div>
+
+          <div class="panel-section">
+            <div class="panel-section-header">
+              <h3>Your Playback</h3>
+            </div>
+
+            <div class="settings-card">
+              <div class="setting-row">
+                <div>
+                  <div class="setting-label">Ready to Watch</div>
+                  <div class="setting-desc">Signal the room once your movie is loaded.</div>
+                </div>
+                <button id="sidebar-ready-btn" type="button" class="btn btn-secondary btn-sm" aria-pressed="false">
+                  Not Ready
+                </button>
+              </div>
+
+              <div class="setting-divider"></div>
+
+              <div class="setting-block">
+                <div class="setting-label-row">
+                  <label for="manual-offset-slider" class="setting-label">Manual A/V Offset</label>
+                  <span id="manual-offset-value" class="offset-value">0.00s</span>
+                </div>
+                <p class="setting-desc">Compensate if two copies have slightly different intro lengths.</p>
+                <div class="offset-controls">
+                  <input
+                    id="manual-offset-slider"
+                    type="range"
+                    class="range-slider"
+                    min="-5"
+                    max="5"
+                    step="0.05"
+                    value="0"
+                  />
+                  <button id="reset-offset-btn" type="button" class="btn btn-xs btn-ghost">Reset</button>
+                </div>
+              </div>
+
+              <div class="setting-divider"></div>
+
+              <div class="setting-block">
+                <div class="setting-label-row">
+                  <span class="setting-label">Local Subtitles</span>
+                  <span id="subtitle-status-label" class="muted-meta">None</span>
+                </div>
+                <div class="sub-actions">
+                  <button id="sidebar-sub-btn" type="button" class="btn btn-secondary btn-sm">
+                    Load .srt / .vtt
+                  </button>
+                  <button id="clear-sub-btn" type="button" class="btn btn-ghost btn-sm hidden">
+                    Clear
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-section">
+            <div class="panel-section-header">
+              <h3>Keyboard Shortcuts</h3>
+            </div>
+            <div class="shortcuts-grid">
+              <div><kbd>Space</kbd><span>Play / Pause</span></div>
+              <div><kbd>←</kbd> <kbd>→</kbd><span>Seek ±10s</span></div>
+              <div><kbd>F</kbd><span>Fullscreen</span></div>
+              <div><kbd>M</kbd><span>Mute movie</span></div>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,51 @@
+{
+  "name": "synccine",
+  "version": "1.0.2",
+  "description": "Local-file watch party with precision playback sync, WebRTC video/voice chat, and real-time messaging.",
+  "type": "module",
+  "main": "server/index.js",
+  "bin": {
+    "synccine": "server/index.js"
+  },
+  "files": [
+    "server/",
+    "public/",
+    "README.md",
+    ".env.example"
+  ],
+  "keywords": [
+    "watch-party",
+    "movie-sync",
+    "webrtc",
+    "socket.io",
+    "video-sync",
+    "local-video",
+    "tunnel",
+    "cloudflared",
+    "cli"
+  ],
+  "scripts": {
+    "start": "node server/index.js",
+    "start:local": "node server/index.js --no-tunnel",
+    "dev": "node --watch server/index.js --no-tunnel",
+    "check": "node --check server/index.js && node --check public/js/app.js && node --check public/js/sync.js && node --check public/js/webrtc.js && node --check public/js/chat.js",
+    "prepublishOnly": "npm run check"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1",
+    "untun": "^0.2.2"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/reck98/SyncCine.git"
+  },
+  "homepage": "https://github.com/reck98/SyncCine#readme",
+  "bugs": {
+    "url": "https://github.com/reck98/SyncCine/issues"
+  }
+}
