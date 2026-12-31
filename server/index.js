@@ -341,6 +341,7 @@ function buildIceServers() {
 // ---------------------------------------------------------------------------
 
 const app = express();
+app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(express.json({ limit: '64kb' }));
 
@@ -354,11 +355,13 @@ app.use((_req, res, next) => {
 let isShuttingDown = false;
 
 app.get('/health', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   if (isShuttingDown) {
     res.status(503).json({
       status: 'shutting_down',
       rooms: rooms.size,
       uptime: Math.floor(process.uptime()),
+      timestamp: new Date().toISOString(),
     });
     return;
   }
@@ -367,6 +370,7 @@ app.get('/health', (_req, res) => {
     rooms: rooms.size,
     uptime: Math.floor(process.uptime()),
     tunnel: Boolean(publicUrl),
+    timestamp: new Date().toISOString(),
   });
 });
 

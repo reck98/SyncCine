@@ -174,10 +174,20 @@ npm run check      # syntax checks server + all frontend ES modules
 - `GET /api/config` — `{ publicUrl, maxRoomSize, tunnelActive }`
 - `GET /api/ice-config` — `{ iceServers, maxRoomSize }`
 
-### Self-Hosting (Render / Railway / Fly.io)
-- **Build Command:** `npm install`
-- **Start Command:** `npm start` *(cloud env vars auto-disable the tunnel)*
-- **Health Check Path:** `/health`
+### Deploy on Render (Permanent HTTPS — Recommended)
+A ready-to-use [`render.yaml`](./render.yaml) Blueprint is included in the repo:
+
+1. Go to [dashboard.render.com](https://dashboard.render.com) → **New** → **Blueprint**.
+2. Connect **`reck98/SyncCine`** — Render automatically configures:
+   - **Build Command:** `npm install`
+   - **Start Command:** `npm start` *(tunnel is auto-disabled via `RENDER` / `NO_TUNNEL=1`)*
+   - **Health Check Path:** `/health`
+3. Click **Apply**. Within ~1 minute you get a permanent `https://<your-app>.onrender.com` URL (full WebRTC camera/mic support, zero tunnels, zero 60-minute limit).
+4. *(Optional)* Add `TURN_URL`, `TURN_USERNAME`, and `TURN_CREDENTIAL` in Render's **Environment** tab if friends connect over strict mobile/corporate NATs.
+
+> **Tip:** Render's free tier sleeps after ~15 minutes of inactivity. Ping `https://<your-app>.onrender.com/health` (e.g., via UptimeRobot) if you want zero cold-start delay.
+
+*(Works identically on Railway / Fly.io using `npm install`, `npm start`, and `/health`.)*
 
 ---
 
