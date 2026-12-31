@@ -84,6 +84,7 @@ npx synccine --tunnel=pinggy
 ## Features
 
 - **100% Local Playback:** Supports `.mp4`, `.webm`, `.mkv`, and `.mov` via `URL.createObjectURL()` (auto-revoked on switch/unload), drag-and-drop, and in-memory `.srt` → `.vtt` subtitle loading.
+- **Host Approval / Waiting Room:** Room creator becomes the **Host**. Anyone joining via code or invite link waits for host approval (**Approve / Decline**), with automatic host transfer if the host leaves and seamless reconnect tokens.
 - **File Matching:** Compares file name, size, and duration across the room with subtle status badges (`Ready`, `File Matched`, `Duration Mismatch (>1s)`).
 - **Precision Sync Engine:** NTP-style RTT clock offset estimation (on connect & every 15s), echo-loop suppression, authoritative late-joiner state, soft `playbackRate` drift nudging (`0.96×` / `1.04×` for `0.15s`–`1.5s` drift), hard seek above `1.5s`, and per-user manual A/V offset (`-5s` to `+5s`).
 - **WebRTC Video & Voice Call:** Perfect Negotiation (polite/impolite peer) mesh for up to 4 participants with trickle ICE queuing, echo cancellation/noise suppression/auto-gain, independent per-peer voice volume sliders, graceful permission fallbacks (video+audio → audio-only → listen-only), and a draggable compact PiP strip.

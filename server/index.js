@@ -159,6 +159,8 @@ const SHOULD_START_TUNNEL = TUNNEL_PROVIDER !== 'none';
 
 const MAX_CHAT_LENGTH = 500;
 const CHAT_RATE_LIMIT_MS = 250;
+const JOIN_RATE_LIMIT_MS = 1200;
+const MAX_PENDING_REQUESTS = 8;
 const ROOM_ID_LETTERS = 'abcdefghjkmnpqrstuvwxyz';
 
 let activeTunnel = null;
@@ -242,11 +244,15 @@ function computeCurrentTime(playback, now = Date.now()) {
   return playback.anchorTime + elapsedSec * playback.playbackRate;
 }
 
-function createRoom(roomId) {
+function createRoom(roomId, hostSocketId = null) {
   const now = Date.now();
   const room = {
     id: roomId,
     createdAt: now,
+    hostSocketId,
+    hostToken: crypto.randomBytes(16).toString('hex'),
+    approvedTokens: new Set(),
+    pendingRequests: new Map(),
     participants: new Map(),
     playback: {
       isPlaying: false,
@@ -268,11 +274,27 @@ function serializeParticipants(room) {
     displayName: p.displayName,
     fileMeta: p.fileMeta,
     isReady: p.isReady,
+    isHost: p.socketId === room.hostSocketId,
     joinedAt: p.joinedAt,
     inCall: p.inCall,
     camOn: p.camOn,
     micOn: p.micOn,
   }));
+}
+
+function serializePendingRequests(room) {
+  return Array.from(room.pendingRequests.values()).map((r) => ({
+    socketId: r.socketId,
+    displayName: r.displayName,
+    requestedAt: r.requestedAt,
+  }));
+}
+
+function emitPendingToHost(room) {
+  if (!room || !room.hostSocketId) return;
+  io.to(room.hostSocketId).emit('pending-requests-update', {
+    requests: serializePendingRequests(room),
+  });
 }
 
 function serializePlayback(room, now = Date.now()) {
@@ -418,7 +440,21 @@ const io = new Server(server, {
   maxHttpBufferSize: 1e5, // 100KB max signaling/chat message
 });
 
+function cancelPendingRequest(socket) {
+  const pendingRoomId = socket.data.pendingRoomId;
+  if (!pendingRoomId) return;
+  socket.data.pendingRoomId = null;
+
+  const room = rooms.get(pendingRoomId);
+  if (!room) return;
+  if (room.pendingRequests.delete(socket.id)) {
+    emitPendingToHost(room);
+  }
+}
+
 function leaveCurrentRoom(socket, reason = 'left') {
+  cancelPendingRequest(socket);
+
   const roomId = socket.data.roomId;
   if (!roomId) return;
 
@@ -431,6 +467,7 @@ function leaveCurrentRoom(socket, reason = 'left') {
   const participant = room.participants.get(socket.id);
   if (!participant) return;
 
+  const wasHost = room.hostSocketId === socket.id;
   room.participants.delete(socket.id);
 
   if (participant.inCall) {
@@ -438,8 +475,27 @@ function leaveCurrentRoom(socket, reason = 'left') {
   }
 
   if (room.participants.size === 0) {
+    // Inform anyone still waiting in the lobby that the room closed
+    for (const [pendingSocketId] of room.pendingRequests) {
+      const pendingSocket = io.sockets.sockets.get(pendingSocketId);
+      if (pendingSocket) {
+        pendingSocket.data.pendingRoomId = null;
+        pendingSocket.emit('join-declined', {
+          roomId,
+          reason: 'The room was closed by the host.',
+        });
+      }
+    }
+    room.pendingRequests.clear();
     rooms.delete(roomId);
     return;
+  }
+
+  let promotedHost = null;
+  if (wasHost) {
+    promotedHost = Array.from(room.participants.values())[0];
+    room.hostSocketId = promotedHost.socketId;
+    emitPendingToHost(room);
   }
 
   io.to(roomId).emit('participants-update', {
@@ -451,21 +507,31 @@ function leaveCurrentRoom(socket, reason = 'left') {
       ? `${participant.displayName} disconnected`
       : `${participant.displayName} left the room`,
   );
+  if (promotedHost) {
+    emitSystemMessage(roomId, `${promotedHost.displayName} is now the host`);
+  }
 }
 
-function joinRoomInternal(socket, roomId, displayName) {
+function admitParticipant(socket, room, displayName, { isHost = false, sessionToken = null } = {}) {
+  cancelPendingRequest(socket);
   leaveCurrentRoom(socket, 'left');
-
-  let room = rooms.get(roomId);
-  if (!room) {
-    room = createRoom(roomId);
-  }
 
   if (room.participants.size >= MAX_ROOM_SIZE) {
     return {
       ok: false,
-      error: `Room ${roomId} is full (max ${MAX_ROOM_SIZE} participants).`,
+      error: `Room ${room.id} is full (max ${MAX_ROOM_SIZE} participants).`,
     };
+  }
+
+  const token = sessionToken && room.approvedTokens.has(sessionToken)
+    ? sessionToken
+    : crypto.randomBytes(16).toString('hex');
+  room.approvedTokens.add(token);
+
+  if (isHost || !room.hostSocketId || !room.participants.has(room.hostSocketId)) {
+    if (isHost || !room.hostSocketId) {
+      room.hostSocketId = socket.id;
+    }
   }
 
   const participant = {
@@ -480,29 +546,37 @@ function joinRoomInternal(socket, roomId, displayName) {
   };
 
   room.participants.set(socket.id, participant);
-  socket.data.roomId = roomId;
+  socket.data.roomId = room.id;
   socket.data.displayName = displayName;
   socket.data.lastChatAt = 0;
-  socket.join(roomId);
+  socket.join(room.id);
 
-  socket.to(roomId).emit('participants-update', {
+  const isActualHost = room.hostSocketId === socket.id;
+
+  socket.to(room.id).emit('participants-update', {
     participants: serializeParticipants(room),
   });
-  emitSystemMessage(roomId, `${displayName} joined the room`);
+  emitSystemMessage(room.id, `${displayName} joined the room`);
 
   return {
     ok: true,
-    roomId,
-    participant,
+    roomId: room.id,
+    isHost: isActualHost,
+    hostToken: isActualHost ? room.hostToken : undefined,
+    sessionToken: token,
+    participant: { ...participant, isHost: isActualHost },
     snapshot: buildRoomSnapshot(room),
+    pendingRequests: isActualHost ? serializePendingRequests(room) : [],
     serverTimestamp: Date.now(),
   };
 }
 
 io.on('connection', (socket) => {
   socket.data.roomId = null;
+  socket.data.pendingRoomId = null;
   socket.data.displayName = 'Guest';
   socket.data.lastChatAt = 0;
+  socket.data.lastJoinAt = 0;
 
   // RTT clock sync ping/pong
   socket.on('sync-ping', (payload, ack) => {
@@ -520,26 +594,168 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Create room
+  // Create room (creator automatically becomes Host)
   socket.on('create-room', (payload, ack) => {
     const displayName = sanitizeDisplayName(payload?.displayName);
     const roomId = generateRoomId();
-    const result = joinRoomInternal(socket, roomId, displayName);
+    const room = createRoom(roomId, socket.id);
+    const result = admitParticipant(socket, room, displayName, { isHost: true });
     if (typeof ack === 'function') ack(result);
   });
 
-  // Join existing (or recreated) room
+  // Join existing room — requires host approval unless reconnecting with a valid sessionToken
   socket.on('join-room', (payload, ack) => {
+    const reply = (obj) => {
+      if (typeof ack === 'function') ack(obj);
+    };
+
     const roomId = sanitizeRoomId(payload?.roomId);
     if (!roomId || roomId.length < 3) {
-      if (typeof ack === 'function') {
-        ack({ ok: false, error: 'Please enter a valid room code (e.g. abc-1234).' });
-      }
+      reply({ ok: false, error: 'Please enter a valid room code (e.g. abc-1234).' });
       return;
     }
+
     const displayName = sanitizeDisplayName(payload?.displayName);
-    const result = joinRoomInternal(socket, roomId, displayName);
-    if (typeof ack === 'function') ack(result);
+    const room = rooms.get(roomId);
+    if (!room) {
+      reply({ ok: false, error: `Room "${roomId}" was not found. Double-check the code or create a new room.` });
+      return;
+    }
+
+    // Reconnect bypass for already-approved participants (e.g., brief Wi-Fi blip or host refresh)
+    const providedSession = typeof payload?.sessionToken === 'string' ? payload.sessionToken : '';
+    const providedHostToken = typeof payload?.hostToken === 'string' ? payload.hostToken : '';
+    if (providedSession && room.approvedTokens.has(providedSession)) {
+      const reclaimHost = Boolean(providedHostToken && providedHostToken === room.hostToken);
+      const result = admitParticipant(socket, room, displayName, {
+        isHost: reclaimHost,
+        sessionToken: providedSession,
+      });
+      if (reclaimHost) {
+        emitPendingToHost(room);
+      }
+      reply(result);
+      return;
+    }
+
+    // Basic anti-spam rate limit for new join requests
+    const now = Date.now();
+    if (now - socket.data.lastJoinAt < JOIN_RATE_LIMIT_MS) {
+      reply({ ok: false, error: 'Please wait a moment before trying again.' });
+      return;
+    }
+    socket.data.lastJoinAt = now;
+
+    if (room.participants.size >= MAX_ROOM_SIZE) {
+      reply({ ok: false, error: `Room ${roomId} is full (max ${MAX_ROOM_SIZE} participants).` });
+      return;
+    }
+
+    if (room.pendingRequests.size >= MAX_PENDING_REQUESTS && !room.pendingRequests.has(socket.id)) {
+      reply({ ok: false, error: 'Too many pending requests for this room right now. Try again shortly.' });
+      return;
+    }
+
+    // Queue waiting-room approval request
+    cancelPendingRequest(socket);
+    room.pendingRequests.set(socket.id, {
+      socketId: socket.id,
+      displayName,
+      requestedAt: now,
+    });
+    socket.data.pendingRoomId = room.id;
+
+    emitPendingToHost(room);
+    const host = room.participants.get(room.hostSocketId);
+    reply({
+      ok: true,
+      pending: true,
+      roomId: room.id,
+      hostName: host?.displayName || 'the host',
+    });
+  });
+
+  // Guest cancels pending join request
+  socket.on('cancel-join-request', (_payload, ack) => {
+    cancelPendingRequest(socket);
+    if (typeof ack === 'function') ack({ ok: true });
+  });
+
+  // Host approves a waiting guest
+  socket.on('approve-join-request', (payload, ack) => {
+    const reply = (obj) => {
+      if (typeof ack === 'function') ack(obj);
+    };
+
+    const roomId = socket.data.roomId;
+    const room = roomId ? rooms.get(roomId) : null;
+    if (!room || room.hostSocketId !== socket.id) {
+      reply({ ok: false, error: 'Only the host can approve join requests.' });
+      return;
+    }
+
+    const targetId = typeof payload?.targetSocketId === 'string' ? payload.targetSocketId : '';
+    const req = room.pendingRequests.get(targetId);
+    if (!req) {
+      emitPendingToHost(room);
+      reply({ ok: false, error: 'That request is no longer active.' });
+      return;
+    }
+
+    const targetSocket = io.sockets.sockets.get(targetId);
+    if (!targetSocket) {
+      room.pendingRequests.delete(targetId);
+      emitPendingToHost(room);
+      reply({ ok: false, error: 'That person disconnected.' });
+      return;
+    }
+
+    if (room.participants.size >= MAX_ROOM_SIZE) {
+      reply({ ok: false, error: `Room is full (max ${MAX_ROOM_SIZE} participants).` });
+      return;
+    }
+
+    room.pendingRequests.delete(targetId);
+    targetSocket.data.pendingRoomId = null;
+    emitPendingToHost(room);
+
+    const admission = admitParticipant(targetSocket, room, req.displayName, { isHost: false });
+    targetSocket.emit('join-approved', admission);
+    reply({ ok: true });
+  });
+
+  // Host declines a waiting guest
+  socket.on('decline-join-request', (payload, ack) => {
+    const reply = (obj) => {
+      if (typeof ack === 'function') ack(obj);
+    };
+
+    const roomId = socket.data.roomId;
+    const room = roomId ? rooms.get(roomId) : null;
+    if (!room || room.hostSocketId !== socket.id) {
+      reply({ ok: false, error: 'Only the host can decline join requests.' });
+      return;
+    }
+
+    const targetId = typeof payload?.targetSocketId === 'string' ? payload.targetSocketId : '';
+    if (!room.pendingRequests.has(targetId)) {
+      emitPendingToHost(room);
+      reply({ ok: false });
+      return;
+    }
+
+    room.pendingRequests.delete(targetId);
+    emitPendingToHost(room);
+
+    const targetSocket = io.sockets.sockets.get(targetId);
+    if (targetSocket) {
+      targetSocket.data.pendingRoomId = null;
+      targetSocket.emit('join-declined', {
+        roomId: room.id,
+        reason: 'Your request to join was declined by the host.',
+      });
+    }
+    reply({ ok: true });
   });
 
   // Explicit leave room

@@ -37,43 +37,57 @@
         <span>Joining room <strong id="invite-room-code"></strong></span>
       </div>
 
-      <div class="field-group">
-        <label for="display-name-input" class="field-label">Display Name</label>
-        <input
-          id="display-name-input"
-          type="text"
-          class="text-input"
-          placeholder="e.g. Alex"
-          maxlength="32"
-          autocomplete="nickname"
-          required
-        />
+      <div id="landing-form-area">
+        <div class="field-group">
+          <label for="display-name-input" class="field-label">Display Name</label>
+          <input
+            id="display-name-input"
+            type="text"
+            class="text-input"
+            placeholder="e.g. Alex"
+            maxlength="32"
+            autocomplete="nickname"
+            required
+          />
+        </div>
+
+        <button id="create-room-btn" type="button" class="btn btn-primary btn-full">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          <span>Create New Room</span>
+        </button>
+
+        <div class="divider"><span>or join with a code</span></div>
+
+        <form id="join-room-form" class="join-row" novalidate>
+          <input
+            id="room-code-input"
+            type="text"
+            class="text-input room-code-input"
+            placeholder="abc-1234"
+            maxlength="32"
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Room code"
+          />
+          <button id="join-room-btn" type="submit" class="btn btn-secondary">
+            Join Room
+          </button>
+        </form>
       </div>
 
-      <button id="create-room-btn" type="button" class="btn btn-primary btn-full">
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M12 5v14M5 12h14" />
-        </svg>
-        <span>Create New Room</span>
-      </button>
-
-      <div class="divider"><span>or join with a code</span></div>
-
-      <form id="join-room-form" class="join-row" novalidate>
-        <input
-          id="room-code-input"
-          type="text"
-          class="text-input room-code-input"
-          placeholder="abc-1234"
-          maxlength="32"
-          autocomplete="off"
-          spellcheck="false"
-          aria-label="Room code"
-        />
-        <button id="join-room-btn" type="submit" class="btn btn-secondary">
-          Join Room
+      <!-- Waiting Room State (shown while awaiting host approval) -->
+      <div id="waiting-room-card" class="waiting-card hidden" role="status" aria-live="polite">
+        <div class="waiting-spinner" aria-hidden="true"></div>
+        <h2 class="waiting-title">Waiting for host approval…</h2>
+        <p id="waiting-subtitle" class="waiting-subtitle">
+          Asked to join room <code id="waiting-room-code"></code>. You'll enter automatically once approved.
+        </p>
+        <button id="cancel-join-btn" type="button" class="btn btn-leave btn-sm">
+          Cancel Request
         </button>
-      </form>
+      </div>
 
       <p id="landing-error" class="form-error hidden" role="alert"></p>
 
@@ -374,6 +388,7 @@
           <button type="button" class="sidebar-tab" data-tab="people" role="tab" aria-selected="false" aria-controls="panel-people">
             <span>People</span>
             <span id="people-count-badge" class="count-badge">1</span>
+            <span id="people-pending-badge" class="unread-badge hidden" title="Pending join requests">0</span>
           </button>
         </nav>
 
@@ -455,6 +470,14 @@
 
         <!-- People & Sync Panel -->
         <section id="panel-people" class="sidebar-panel" role="tabpanel">
+          <div id="pending-requests-section" class="panel-section hidden">
+            <div class="panel-section-header">
+              <h3>Join Requests</h3>
+              <span id="pending-count-label" class="muted-meta">0</span>
+            </div>
+            <div id="pending-requests-list" class="pending-requests-list"></div>
+          </div>
+
           <div class="panel-section">
             <div class="panel-section-header">
               <h3>Participants</h3>
@@ -535,6 +558,9 @@
       </aside>
     </div>
   </div>
+
+  <!-- Floating Host Join Requests Dock -->
+  <div id="join-requests-dock" class="join-requests-dock hidden" aria-live="polite"></div>
 
   <!-- Toast Stack -->
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>

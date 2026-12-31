@@ -17,6 +17,7 @@ const $ = (id) => document.getElementById(id);
 const els = {
   // Landing
   landingScreen: $('landing-screen'),
+  landingFormArea: $('landing-form-area'),
   inviteBanner: $('invite-banner'),
   inviteRoomCode: $('invite-room-code'),
   displayNameInput: $('display-name-input'),
@@ -25,6 +26,10 @@ const els = {
   roomCodeInput: $('room-code-input'),
   joinRoomBtn: $('join-room-btn'),
   landingError: $('landing-error'),
+  waitingRoomCard: $('waiting-room-card'),
+  waitingRoomCode: $('waiting-room-code'),
+  waitingSubtitle: $('waiting-subtitle'),
+  cancelJoinBtn: $('cancel-join-btn'),
 
   // Room Shell & Header
   roomShell: $('room-shell'),
@@ -100,6 +105,7 @@ const els = {
   chatUnreadBadge: $('chat-unread-badge'),
   callCountBadge: $('call-count-badge'),
   peopleCountBadge: $('people-count-badge'),
+  peoplePendingBadge: $('people-pending-badge'),
 
   // Chat
   chatMessages: $('chat-messages'),
@@ -119,6 +125,9 @@ const els = {
   callGrid: $('call-grid'),
 
   // People & Settings
+  pendingRequestsSection: $('pending-requests-section'),
+  pendingCountLabel: $('pending-count-label'),
+  pendingRequestsList: $('pending-requests-list'),
   roomCapacityLabel: $('room-capacity-label'),
   participantsList: $('participants-list'),
   sidebarReadyBtn: $('sidebar-ready-btn'),
@@ -129,7 +138,8 @@ const els = {
   sidebarSubBtn: $('sidebar-sub-btn'),
   clearSubBtn: $('clear-sub-btn'),
 
-  // Toast
+  // Join requests dock & Toast
+  joinRequestsDock: $('join-requests-dock'),
   toastContainer: $('toast-container'),
 };
 
@@ -140,6 +150,11 @@ const els = {
 const state = {
   socket: null,
   roomId: null,
+  isHost: false,
+  sessionToken: null,
+  hostToken: null,
+  pendingRoomId: null,
+  pendingRequests: [],
   publicUrl: null,
   displayName: localStorage.getItem('synccine_name') || '',
   maxRoomSize: 4,
@@ -348,14 +363,31 @@ function connectSocket() {
     chat.setSelfSocketId(socket.id);
     setConnectionStatus('connected', 'Connected');
 
-    // If we reconnected while inside a room, transparently re-join & resync
+    // If we reconnected while inside a room, transparently re-join using stored sessionToken
     if (state.roomId) {
       socket.emit(
         'join-room',
-        { roomId: state.roomId, displayName: state.displayName },
+        {
+          roomId: state.roomId,
+          displayName: state.displayName,
+          sessionToken: state.sessionToken,
+          hostToken: state.hostToken,
+        },
         (res) => {
-          if (!res?.ok) return;
+          if (!res?.ok) {
+            exitRoomToLanding();
+            showLandingError(res?.error || 'Disconnected from room.');
+            return;
+          }
+          if (res.pending) {
+            exitRoomToLanding();
+            showWaitingState(res.roomId, res.hostName);
+            return;
+          }
+          storeRoomTokens(res.roomId, res.sessionToken, res.hostToken, res.isHost);
+          state.pendingRequests = Array.isArray(res.pendingRequests) ? res.pendingRequests : [];
           applyRoomSnapshot(res.snapshot);
+          renderPendingRequests();
           if (state.localFileMeta) {
             socket.emit('file-meta', state.localFileMeta);
           }
@@ -383,8 +415,43 @@ function connectSocket() {
 
   socket.on('participants-update', ({ participants }) => {
     state.participants = Array.isArray(participants) ? participants : [];
+    const selfRecord = state.participants.find((p) => p.socketId === socket.id);
+    if (selfRecord) {
+      state.isHost = Boolean(selfRecord.isHost);
+    }
     webrtc.syncPeerNames(state.participants);
     renderParticipants();
+    renderPendingRequests();
+  });
+
+  // Waiting-room approval events (guest side)
+  socket.on('join-approved', (res) => {
+    if (!res?.ok) return;
+    hideWaitingState();
+    storeRoomTokens(res.roomId, res.sessionToken, res.hostToken, res.isHost);
+    state.pendingRequests = Array.isArray(res.pendingRequests) ? res.pendingRequests : [];
+    applyRoomSnapshot(res.snapshot);
+    renderPendingRequests();
+    enterRoomUI();
+    showToast(`Approved! Welcome to ${res.roomId}`, 'success');
+  });
+
+  socket.on('join-declined', (payload) => {
+    hideWaitingState();
+    showLandingError(payload?.reason || 'Your request to join was declined by the host.');
+  });
+
+  // Waiting-room approval queue updates (host side only)
+  socket.on('pending-requests-update', ({ requests }) => {
+    const prevIds = new Set(state.pendingRequests.map((r) => r.socketId));
+    const next = Array.isArray(requests) ? requests : [];
+    for (const r of next) {
+      if (!prevIds.has(r.socketId)) {
+        showToast(`${r.displayName} wants to join`, 'info');
+      }
+    }
+    state.pendingRequests = next;
+    renderPendingRequests();
   });
 
   socket.on('playback-update', (payload) => {
@@ -465,7 +532,56 @@ function enterRoomUI() {
   fetchAppConfig();
 }
 
+function storeRoomTokens(roomId, sessionToken, hostToken, isHost) {
+  state.isHost = Boolean(isHost);
+  if (sessionToken) {
+    state.sessionToken = sessionToken;
+    sessionStorage.setItem(`synccine_session_${roomId}`, sessionToken);
+  }
+  if (hostToken) {
+    state.hostToken = hostToken;
+    sessionStorage.setItem(`synccine_host_${roomId}`, hostToken);
+  }
+}
+
+function clearRoomTokens(roomId) {
+  if (roomId) {
+    sessionStorage.removeItem(`synccine_session_${roomId}`);
+    sessionStorage.removeItem(`synccine_host_${roomId}`);
+  }
+  state.sessionToken = null;
+  state.hostToken = null;
+  state.isHost = false;
+}
+
+function showWaitingState(roomId, hostName) {
+  state.pendingRoomId = roomId;
+  els.landingFormArea.classList.add('hidden');
+  els.inviteBanner.classList.add('hidden');
+  els.waitingRoomCode.textContent = roomId;
+  els.waitingSubtitle.textContent = '';
+  els.waitingSubtitle.append(
+    document.createTextNode(`Asked ${hostName || 'the host'} to let you into `),
+  );
+  const code = document.createElement('code');
+  code.textContent = roomId;
+  els.waitingSubtitle.append(
+    code,
+    document.createTextNode(". You'll enter automatically once approved."),
+  );
+  els.waitingRoomCard.classList.remove('hidden');
+}
+
+function hideWaitingState() {
+  state.pendingRoomId = null;
+  els.waitingRoomCard.classList.add('hidden');
+  els.landingFormArea.classList.remove('hidden');
+  els.joinRoomBtn.disabled = false;
+  els.createRoomBtn.disabled = false;
+}
+
 function exitRoomToLanding() {
+  const prevRoomId = state.roomId;
   webrtc.leaveCall(true);
   sync.cleanupAll();
 
@@ -473,11 +589,14 @@ function exitRoomToLanding() {
     state.socket.emit('leave-room');
   }
 
+  clearRoomTokens(prevRoomId);
   state.roomId = null;
   state.participants = [];
+  state.pendingRequests = [];
   state.localFileMeta = null;
   state.isReady = false;
   updateReadyButtons();
+  renderPendingRequests();
 
   els.playerEmptyState.classList.remove('hidden');
   els.headerFilePill.classList.add('hidden');
@@ -496,6 +615,7 @@ function exitRoomToLanding() {
   url.searchParams.delete('room');
   window.history.replaceState({}, '', url.toString());
 
+  hideWaitingState();
   els.roomShell.classList.add('hidden');
   els.landingScreen.classList.remove('hidden');
   showLandingError('');
@@ -527,9 +647,12 @@ function handleCreateRoom() {
         showLandingError(res?.error || 'Could not create room.');
         return;
       }
+      storeRoomTokens(res.roomId, res.sessionToken, res.hostToken, res.isHost);
+      state.pendingRequests = [];
       applyRoomSnapshot(res.snapshot);
+      renderPendingRequests();
       enterRoomUI();
-      showToast(`Room ${res.roomId} created`, 'success');
+      showToast(`Room ${res.roomId} created — you are the host`, 'success');
     });
   };
 
@@ -549,22 +672,128 @@ function handleJoinRoom(rawCode) {
   showLandingError('');
   els.joinRoomBtn.disabled = true;
 
+  const savedSession = sessionStorage.getItem(`synccine_session_${code}`) || '';
+  const savedHost = sessionStorage.getItem(`synccine_host_${code}`) || '';
+
   const socket = connectSocket();
   const sendJoin = () => {
-    socket.emit('join-room', { roomId: code, displayName }, (res) => {
-      els.joinRoomBtn.disabled = false;
-      if (!res?.ok) {
-        showLandingError(res?.error || 'Could not join room.');
-        return;
-      }
-      applyRoomSnapshot(res.snapshot);
-      enterRoomUI();
-      showToast(`Joined room ${res.roomId}`, 'success');
-    });
+    socket.emit(
+      'join-room',
+      {
+        roomId: code,
+        displayName,
+        sessionToken: savedSession,
+        hostToken: savedHost,
+      },
+      (res) => {
+        els.joinRoomBtn.disabled = false;
+        if (!res?.ok) {
+          showLandingError(res?.error || 'Could not join room.');
+          return;
+        }
+        if (res.pending) {
+          showWaitingState(res.roomId, res.hostName);
+          return;
+        }
+        storeRoomTokens(res.roomId, res.sessionToken, res.hostToken, res.isHost);
+        state.pendingRequests = Array.isArray(res.pendingRequests) ? res.pendingRequests : [];
+        applyRoomSnapshot(res.snapshot);
+        renderPendingRequests();
+        enterRoomUI();
+        showToast(`Joined room ${res.roomId}`, 'success');
+      },
+    );
   };
 
   if (socket.connected) sendJoin();
   else socket.once('connect', sendJoin);
+}
+
+function handleCancelJoinRequest() {
+  if (state.socket && state.socket.connected) {
+    state.socket.emit('cancel-join-request');
+  }
+  hideWaitingState();
+}
+
+function respondToJoinRequest(targetSocketId, approve) {
+  if (!state.socket || !state.socket.connected) return;
+  const eventName = approve ? 'approve-join-request' : 'decline-join-request';
+  state.socket.emit(eventName, { targetSocketId }, (res) => {
+    if (res && !res.ok && res.error) {
+      showToast(res.error, 'warning');
+    }
+  });
+}
+
+function buildRequestButtons(socketId) {
+  const actions = document.createElement('div');
+  actions.className = 'join-request-actions';
+
+  const approveBtn = document.createElement('button');
+  approveBtn.type = 'button';
+  approveBtn.className = 'btn btn-toggled-on btn-sm';
+  approveBtn.textContent = 'Approve';
+  approveBtn.addEventListener('click', () => respondToJoinRequest(socketId, true));
+
+  const declineBtn = document.createElement('button');
+  declineBtn.type = 'button';
+  declineBtn.className = 'btn btn-leave btn-sm';
+  declineBtn.textContent = 'Decline';
+  declineBtn.addEventListener('click', () => respondToJoinRequest(socketId, false));
+
+  actions.append(approveBtn, declineBtn);
+  return actions;
+}
+
+function renderPendingRequests() {
+  const list = state.isHost ? state.pendingRequests : [];
+  const count = list.length;
+
+  // Badge on People tab
+  if (count > 0) {
+    els.peoplePendingBadge.textContent = String(count);
+    els.peoplePendingBadge.classList.remove('hidden');
+  } else {
+    els.peoplePendingBadge.classList.add('hidden');
+  }
+
+  // People panel section
+  els.pendingRequestsSection.classList.toggle('hidden', count === 0);
+  els.pendingCountLabel.textContent = String(count);
+  while (els.pendingRequestsList.firstChild) {
+    els.pendingRequestsList.removeChild(els.pendingRequestsList.firstChild);
+  }
+
+  // Floating dock over the room so host sees requests even when on Chat/Call/collapsed
+  els.joinRequestsDock.classList.toggle('hidden', count === 0);
+  while (els.joinRequestsDock.firstChild) {
+    els.joinRequestsDock.removeChild(els.joinRequestsDock.firstChild);
+  }
+
+  for (const req of list) {
+    // Sidebar row
+    const row = document.createElement('div');
+    row.className = 'pending-request-row';
+    const rowText = document.createElement('div');
+    rowText.className = 'join-request-text';
+    const strongRow = document.createElement('strong');
+    strongRow.textContent = req.displayName;
+    rowText.append(strongRow, document.createTextNode(' wants to join'));
+    row.append(rowText, buildRequestButtons(req.socketId));
+    els.pendingRequestsList.appendChild(row);
+
+    // Floating dock card
+    const card = document.createElement('div');
+    card.className = 'join-request-card';
+    const cardText = document.createElement('div');
+    cardText.className = 'join-request-text';
+    const strongCard = document.createElement('strong');
+    strongCard.textContent = req.displayName;
+    cardText.append(strongCard, document.createTextNode(' wants to join the room'));
+    card.append(cardText, buildRequestButtons(req.socketId));
+    els.joinRequestsDock.appendChild(card);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -633,11 +862,22 @@ function renderParticipants() {
     nameWrap.append(avatar, nameEl);
     top.appendChild(nameWrap);
 
+    const topBadges = document.createElement('div');
+    topBadges.className = 'participant-badges';
+    if (p.isHost) {
+      const hostBadge = document.createElement('span');
+      hostBadge.className = 'badge badge-accent';
+      hostBadge.textContent = 'Host';
+      topBadges.appendChild(hostBadge);
+    }
     if (p.inCall) {
       const callDot = document.createElement('span');
       callDot.className = 'badge badge-green';
       callDot.textContent = 'In Call';
-      top.appendChild(callDot);
+      topBadges.appendChild(callDot);
+    }
+    if (topBadges.childNodes.length > 0) {
+      top.appendChild(topBadges);
     }
 
     card.appendChild(top);
@@ -1159,6 +1399,7 @@ function bindUI() {
     e.preventDefault();
     handleJoinRoom(els.roomCodeInput.value);
   });
+  els.cancelJoinBtn.addEventListener('click', handleCancelJoinRequest);
 
   // Header actions
   els.copyLinkBtn.addEventListener('click', async () => {

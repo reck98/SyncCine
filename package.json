@@ -1,6 +1,6 @@
 {
   "name": "synccine",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "description": "Local-file watch party with precision playback sync, WebRTC video/voice chat, and real-time messaging.",
   "type": "module",
   "main": "server/index.js",
